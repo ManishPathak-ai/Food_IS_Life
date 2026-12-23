@@ -8,10 +8,10 @@
 </head>
 <body>
 
-  <!-- SMS Toast Notification (फ़ोन जैसा SMS पॉपअप) -->
-  <div id="smsToast" style="display:none; position:fixed; top:18px; left:50%; transform:translateX(-50%); background:#1e272e; color:#fff; padding:14px 22px; border-radius:12px; box-shadow:0 8px 25px rgba(0,0,0,0.3); z-index:9999; max-width:92vw; border-left:5px solid #2ed573;">
-    <div style="font-size:0.8rem; color:#2ed573; font-weight:bold;">💬 नया SMS संदेश (QuickBite)</div>
-    <div id="smsToastText" style="font-size:1rem; margin-top:4px;"></div>
+  <!-- SMS Toast Notification (Demo OTP के लिए) -->
+  <div id="smsToast" style="display:none; position:fixed; top:16px; left:50%; transform:translateX(-50%); background:#1e272e; color:#fff; padding:14px 22px; border-radius:12px; box-shadow:0 8px 25px rgba(0,0,0,0.3); z-index:9999; font-size:0.95rem; border-left:5px solid #2ed573; max-width:92vw;">
+    <div style="font-size:0.75rem; color:#2ed573; font-weight:bold; margin-bottom:3px;">💬 नया SMS प्राप्त हुआ</div>
+    <div id="smsToastText"></div>
   </div>
 
   <!-- 1. नेविगेशन बार -->
@@ -21,7 +21,7 @@
       <input type="text" id="searchInput" placeholder="खाना या रेस्टोरेंट खोजें..." onkeyup="filterFood()">
     </div>
     <div class="nav-actions">
-      <button class="nav-btn admin-toggle" onclick="openOwnerLogin()" id="modeSwitchBtn">🔒 Owner Login</button>
+      <button class="nav-btn admin-toggle" onclick="handleOwnerClick()" id="modeSwitchBtn">🔒 Owner Login</button>
       <button class="nav-btn" onclick="openTrackModal()">📦 My Orders</button>
       <button class="nav-btn" id="authBtn" onclick="handleAuthClick()">📱 OTP Login</button>
       <button class="cart-btn" onclick="toggleCart()">🛒 Cart (<span id="cartCount">0</span>)</button>
@@ -32,7 +32,7 @@
   <div id="customerView">
     <section class="hero">
       <h1 id="welcomeHeading">गरमा-गरम खाना, सीधे आपके दरवाज़े पर!</h1>
-      <p>तेज़ डिलीवरी • आसान UPI/COD पेमेंट • लाइव ऑर्डर ट्रैकिंग</p>
+      <p>GPay / PhonePe UPI या Cash on Delivery (COD) से तुरंत ऑर्डर करें</p>
     </section>
 
     <section class="categories">
@@ -50,14 +50,25 @@
     </main>
   </div>
 
-  <!-- ==================== OWNER ADMIN VIEW (PROTECTED) ==================== -->
+  <!-- ==================== OWNER ADMIN VIEW ==================== -->
   <div id="adminView" class="menu-container" style="display: none;">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:10px;">
-      <h2 class="section-heading" style="margin:0;">👑 Owner Admin Dashboard</h2>
-      <button class="nav-btn" style="background:#ffeaa7;" onclick="logoutOwner()">🚪 Owner Logout</button>
+      <h2 class="section-heading" style="margin:0;">👨‍🍳 Owner Admin Dashboard</h2>
+      <button class="nav-btn" style="background:#ff4757; color:white; border:none;" onclick="logoutOwner()">🚪 Owner Logout</button>
+    </div>
+
+    <!-- Owner UPI Settings -->
+    <div class="admin-card" style="margin-bottom:22px; border-left:5px solid #2ed573;">
+      <h3>💳 अपनी UPI Payment ID सेट करें (जहाँ ग्राहकों के पैसे आएंगे)</h3>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">
+        <input type="text" id="ownerUpiId" class="address-input" style="flex:1; min-width:200px; margin:0;" placeholder="आपकी UPI ID (जैसे: 9876543210@ybl)">
+        <input type="text" id="ownerMerchantName" class="address-input" style="flex:1; min-width:180px; margin:0;" placeholder="दुकान / ब्रांड का नाम">
+        <button class="checkout-btn" style="width:auto; padding:10px 20px; margin:0;" onclick="saveUpiSettings()">UPI सेव करें</button>
+      </div>
     </div>
     
     <div class="admin-grid">
+      <!-- नया खाना जोड़ें और Delete करें -->
       <div class="admin-card">
         <h3>➕ मेन्यू में नया खाना जोड़ें</h3>
         <input type="text" id="newFoodName" class="address-input" placeholder="खाने का नाम (जैसे: French Fry)">
@@ -73,24 +84,23 @@
         <input type="text" id="newFoodImg" class="address-input" placeholder="इमेज URL (वैकल्पिक)">
         <button class="checkout-btn" onclick="addNewMenuItem()">मेन्यू में जोड़ें</button>
 
-        <h3 style="margin-top:24px;">🗑️ मौजूदा मेन्यू आइटम्स हटाएं</h3>
-        <div id="adminMenuList" style="max-height:260px; overflow-y:auto; margin-top:10px;"></div>
+        <h3 style="margin-top:24px; border-top:1px solid #eee; padding-top:15px;">🗑️ मेन्यू आइटम्स मैनेज करें</h3>
+        <div id="adminMenuList" style="max-height:260px; overflow-y:auto;"></div>
       </div>
 
+      <!-- सभी ऑर्डर्स की पूरी हिस्ट्री -->
       <div class="admin-card">
-        <h3>📋 सभी ग्राहकों के ऑर्डर्स (Complete Order History)</h3>
-        <div id="adminOrderBox" style="max-height:520px; overflow-y:auto;">
-          <p>अभी कोई ऑर्डर नहीं है।</p>
-        </div>
+        <h3>📋 सभी ग्राहकों के ऑर्डर (Order History)</h3>
+        <div id="adminOrderBox" style="max-height:540px; overflow-y:auto;"></div>
       </div>
     </div>
   </div>
 
-  <!-- स्लाइडिंग कार्ट और पेमेंट चेकआउट -->
+  <!-- स्लाइडिंग कार्ट और पेमेंट विकल्प -->
   <div class="cart-overlay" id="cartOverlay" onclick="toggleCart()"></div>
   <aside class="cart-drawer" id="cartDrawer">
     <div class="cart-header">
-      <h3>आपका ऑर्डर (Cart & Checkout)</h3>
+      <h3>आपका ऑर्डर (Cart)</h3>
       <button class="close-btn" onclick="toggleCart()">✖</button>
     </div>
     <div class="cart-items" id="cartItems">
@@ -103,52 +113,75 @@
       
       <input type="text" id="userAddress" class="address-input" placeholder="डिलीवरी पता (Address) लिखें...">
       
+      <label style="font-size:0.85rem; font-weight:bold; color:#2d3436; display:block; margin-top:6px;">पेमेंट का तरीका चुनें:</label>
       <select id="paymentMethod" class="address-input">
-        <option value="UPI (GPay / PhonePe)">📱 UPI (GPay / PhonePe)</option>
-        <option value="Credit / Debit Card">💳 Credit / Debit Card</option>
+        <option value="GPay / PhonePe (UPI)">📱 GPay / PhonePe / Paytm (UPI)</option>
         <option value="Cash on Delivery (COD)">💵 Cash on Delivery (COD)</option>
       </select>
 
-      <button class="checkout-btn" onclick="placeOrder()">पेमेंट करें और ऑर्डर बुक करें</button>
+      <button class="checkout-btn" onclick="proceedToCheckout()">आगे बढ़ें (Proceed to Pay)</button>
     </div>
   </aside>
 
-  <!-- Customer OTP Login पॉपअप -->
+  <!-- Direct GPay / PhonePe UPI Payment पॉपअप -->
+  <div class="modal" id="upiPaymentModal">
+    <div class="modal-content" style="text-align:center;">
+      <div class="modal-top">
+        <h2>📱 GPay / PhonePe से पेमेंट करें</h2>
+        <button class="close-btn" onclick="closeModal('upiPaymentModal')">✖</button>
+      </div>
+      <p style="font-size:1.1rem; margin-bottom:8px;">कुल राशि: <strong style="color:#e23744; font-size:1.3rem;">₹<span id="upiPayAmount">0</span></strong></p>
+      <p style="font-size:0.85rem; color:#636e72; margin-bottom:10px;">QR कोड स्कैन करें या नीचे बटन दबाकर सीधे GPay / PhonePe खोलें</p>
+      
+      <!-- Dynamic UPI QR Code -->
+      <div style="background:#f8f9fa; padding:12px; border-radius:10px; display:inline-block; border:1px solid #dfe6e9; margin-bottom:10px;">
+        <img id="upiQrImg" src="" alt="UPI QR Code" style="width:180px; height:180px; display:block; margin:auto;">
+        <div id="displayUpiId" style="font-size:0.82rem; font-weight:bold; margin-top:6px; color:#2d3436;"></div>
+      </div>
+
+      <!-- Mobile Direct Deep Link Button -->
+      <a id="directUpiAppBtn" href="#" class="checkout-btn" style="display:block; text-decoration:none; background:#5f27cd; margin-bottom:12px;">
+        📲 Open GPay / PhonePe / Paytm App
+      </a>
+
+      <div style="text-align:left; border-top:1px dashed #ccc; padding-top:10px;">
+        <label style="font-size:0.82rem; font-weight:bold; color:#2d3436;">पेमेंट के बाद 12 अंकों का UTR / Transaction ID डालें:</label>
+        <input type="text" id="utrInput" class="address-input" placeholder="उदाहरण: 435912849201" maxlength="16">
+        <button class="checkout-btn" onclick="confirmUpiOrder()">✅ पेमेंट कन्फर्म करें और ऑर्डर बुक करें</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OTP Login / Signup पॉपअप -->
   <div class="modal" id="authModal">
     <div class="modal-content">
       <div class="modal-top">
         <h2>📱 मोबाइल OTP से Login करें</h2>
         <button class="close-btn" onclick="closeModal('authModal')">✖</button>
       </div>
-      
-      <!-- Step 1: मोबाइल नंबर -->
       <div id="otpStep1">
         <input type="text" id="userNameInput" class="address-input" placeholder="आपका नाम (नए यूज़र के लिए)">
-        <input type="tel" id="userPhoneInput" class="address-input" maxlength="10" placeholder="10 अंकों का मोबाइल नंबर दर्ज करें">
+        <input type="tel" id="userPhoneInput" class="address-input" placeholder="10 अंकों का मोबाइल नंबर डालें" maxlength="10">
         <button class="checkout-btn" onclick="sendOtp()">OTP भेजें (Send OTP)</button>
       </div>
-
-      <!-- Step 2: OTP वेरिफ़िकेशन -->
       <div id="otpStep2" style="display:none;">
-        <p style="font-size:0.9rem; color:#2ed573; margin-bottom:8px;" id="otpSentMsg"></p>
-        <input type="text" id="otpCodeInput" class="address-input" maxlength="4" placeholder="4 अंकों का OTP दर्ज करें" style="text-align:center; font-size:1.2rem; letter-spacing:4px; font-weight:bold;">
-        <button class="checkout-btn" onclick="verifyOtp()">OTP वेरिफ़ाई करें और Login करें</button>
-        <p class="switch-auth">
-          <a href="javascript:void(0)" onclick="resetOtpForm()">नंबर बदलें या दोबारा OTP भेजें</a>
-        </p>
+        <p style="font-size:0.9rem; color:#2d3436; margin-bottom:8px;">आपके नंबर <strong id="displayPhone"></strong> पर 4 अंकों का OTP भेजा गया है।</p>
+        <input type="text" id="otpCodeInput" class="address-input" placeholder="4 अंकों का OTP दर्ज करें" maxlength="4" style="text-align:center; font-size:1.2rem; letter-spacing:4px; font-weight:bold;">
+        <button class="checkout-btn" onclick="verifyOtp()">Verify & Login करें</button>
+        <p class="switch-auth"><a href="javascript:void(0)" onclick="resetOtpForm()">नंबर बदलें या दोबारा OTP भेजें</a></p>
       </div>
     </div>
   </div>
 
-  <!-- Owner Password पॉपअप -->
+  <!-- Owner Secret Password पॉपअप -->
   <div class="modal" id="ownerModal">
     <div class="modal-content">
       <div class="modal-top">
-        <h2>🔑 Owner Verification</h2>
+        <h2>🔒 Owner Verification</h2>
         <button class="close-btn" onclick="closeModal('ownerModal')">✖</button>
       </div>
-      <p style="font-size:0.9rem; color:#636e72; margin-bottom:8px;">Admin Panel खोलने के लिए मालिक का गुप्त पासवर्ड दर्ज करें:</p>
-      <input type="password" id="ownerPassInput" class="address-input" placeholder="Owner Password (डिफ़ॉल्ट: admin123)">
+      <p style="font-size:0.9rem; color:#636e72; margin-bottom:8px;">Admin Panel खोलने के लिए मालिक का गुप्त पासवर्ड डालें:</p>
+      <input type="password" id="ownerPassInput" class="address-input" placeholder="Owner Password दर्ज करें">
       <button class="checkout-btn" onclick="verifyOwnerLogin()">Admin Panel खोलें</button>
     </div>
   </div>
@@ -157,7 +190,7 @@
   <div class="modal" id="trackModal">
     <div class="modal-content" style="max-width:480px; max-height:85vh; overflow-y:auto;">
       <div class="modal-top">
-        <h2>📦 My Orders & Live Tracking</h2>
+        <h2>📦 आपके सभी ऑर्डर्स (My Orders)</h2>
         <button class="close-btn" onclick="closeModal('trackModal')">✖</button>
       </div>
       <div id="trackingDetails"></div>

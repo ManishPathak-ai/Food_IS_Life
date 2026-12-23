@@ -1,16 +1,16 @@
 let menuData = [];
-let allOrders = [];
 let cart = [];
 let currentCategory = 'All';
 let isAdminView = false;
 let currentUser = JSON.parse(localStorage.getItem('qb_user')) || null;
-let ownerPassword = sessionStorage.getItem('qb_owner_pass') || null;
+let ownerSecret = sessionStorage.getItem('qb_owner_secret') || "";
+let upiConfig = { upiId: "quickbite@okaxis", merchantName: "QuickBite Foods" };
 
 window.onload = async function() {
   updateUserUI();
   updateOwnerBtnUI();
   await loadMenuFromServer();
-  await loadOrdersFromServer();
+  await loadUpiConfig();
 };
 
 async function loadMenuFromServer() {
@@ -18,170 +18,102 @@ async function loadMenuFromServer() {
     const res = await fetch('/api/menu');
     menuData = await res.json();
     displayMenu(menuData);
-    renderAdminMenu();
+    if (isAdminView) renderAdminMenu();
   } catch (err) {
-    alert("सर्वर से कनेक्ट नहीं हो पा रहा है! सुनिश्चित करें कि 'npm start' चल रहा है।");
+    console.error("Server error:", err);
   }
 }
 
-async function loadOrdersFromServer() {
+async function loadUpiConfig() {
   try {
-    const res = await fetch('/api/orders');
-    allOrders = await res.json();
-    renderAdminOrders();
+    const res = await fetch('/api/upi-config');
+    if (res.ok) {
+      upiConfig = await res.json();
+      const upiInput = document.getElementById('ownerUpiId');
+      const nameInput = document.getElementById('ownerMerchantName');
+      if (upiInput) upiInput.value = upiConfig.upiId;
+      if (nameInput) nameInput.value = upiConfig.merchantName;
+    }
   } catch (err) {
     console.error(err);
   }
 }
 
-// ==================== SMS TOAST POPUP ====================
-function showSmsPopup(phone, otp) {
-  const toast = document.getElementById('smsToast');
-  const text = document.getElementById('smsToastText');
-  text.innerHTML = `मोबाइल <b>${phone}</b> के लिए आपका QuickBite OTP <b style="font-size:1.2rem; color:#fffa65;">${otp}</b> है। (2 मिनट तक वैध)`;
-  toast.style.display = 'block';
+async function saveUpiSettings() {
+  const upiId = document.getElementById('ownerUpiId').value.trim();
+  const merchantName = document.getElementById('ownerMerchantName').value.trim();
+  if (!upiId) return alert("कृपया अपनी UPI ID दर्ज करें!");
 
-  setTimeout(() => {
-    toast.style.display = 'none';
-  }, 12000);
-}
-
-// ==================== OTP AUTHENTICATION ====================
-function handleAuthClick() {
-  if (currentUser) {
-    if (confirm("क्या आप " + currentUser.name + " के अकाउंट से Logout करना चाहते हैं?")) {
-      currentUser = null;
-      localStorage.removeItem('qb_user');
-      updateUserUI();
-    }
-  } else {
-    resetOtpForm();
-    document.getElementById('authModal').classList.add('open');
-  }
-}
-
-function resetOtpForm() {
-  document.getElementById('otpStep1').style.display = 'block';
-  document.getElementById('otpStep2').style.display = 'none';
-  document.getElementById('otpCodeInput').value = '';
-}
-
-async function sendOtp() {
-  const phone = document.getElementById('userPhoneInput').value.trim();
-  if (phone.length !== 10 || isNaN(phone)) {
-    return alert("कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें!");
-  }
-
-  const res = await fetch('/api/send-otp', {
-    method: 'POST',
+  const res = await fetch('/api/upi-config', {
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone })
+    body: JSON.stringify({ secret: ownerSecret, upiId, merchantName })
   });
 
-  const data = await res.json();
-  if (!res.ok) return alert(data.error);
-
-  document.getElementById('otpStep1').style.display = 'none';
-  document.getElementById('otpStep2').style.display = 'block';
-  document.getElementById('otpSentMsg').innerText = `✅ +91-${phone} पर 4 अंकों का OTP भेजा गया है।`;
-
-  if (data.demoOtp) {
-    showSmsPopup(phone, data.demoOtp);
+  if (res.ok) {
+    const data = await res.json();
+    upiConfig = data.upiConfig;
+    alert("आपकी UPI ID सफलतापूर्वक सेव हो गई है! अब ग्राहक इसी ID पर पेमेंट करेंगे।");
   }
 }
 
-async function verifyOtp() {
-  const name = document.getElementById('userNameInput').value.trim();
-  const phone = document.getElementById('userPhoneInput').value.trim();
-  const otp = document.getElementById('otpCodeInput').value.trim();
-
-  if (otp.length !== 4) {
-    return alert("कृपया 4 अंकों का OTP दर्ज करें!");
-  }
-
-  const res = await fetch('/api/verify-otp', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone, otp, name })
-  });
-
-  const data = await res.json();
-  if (!res.ok) return alert(data.error);
-
-  currentUser = data.user;
-  localStorage.setItem('qb_user', JSON.stringify(currentUser));
-  document.getElementById('smsToast').style.display = 'none';
-  updateUserUI();
-  closeModal('authModal');
-}
-
-function updateUserUI() {
-  const authBtn = document.getElementById('authBtn');
-  const heading = document.getElementById('welcomeHeading');
-  if (currentUser) {
-    authBtn.innerText = "👤 " + currentUser.name;
-    heading.innerText = "नमस्ते " + currentUser.name + ", आज क्या मंगवाना चाहेंगे?";
-  } else {
-    authBtn.innerText = "📱 OTP Login";
-    heading.innerText = "गरमा-गरम खाना, सीधे आपके दरवाज़े पर!";
-  }
-}
-
-// ==================== OWNER AUTHENTICATION ====================
-function openOwnerLogin() {
-  if (ownerPassword) {
-    toggleAdminView();
-  } else {
+// ==================== OWNER AUTH & ADMIN ====================
+function handleOwnerClick() {
+  if (!ownerSecret) {
     document.getElementById('ownerModal').classList.add('open');
+  } else {
+    toggleAdminView();
   }
 }
 
 async function verifyOwnerLogin() {
-  const password = document.getElementById('ownerPassInput').value.trim();
-  if (!password) return alert("कृपया Owner पासवर्ड डालें!");
+  const secret = document.getElementById('ownerPassInput').value.trim();
+  if (!secret) return alert("कृपया पासवर्ड डालें!");
 
   const res = await fetch('/api/owner/verify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password })
+    body: JSON.stringify({ secret })
   });
 
-  if (!res.ok) {
-    return alert("❌ गलत पासवर्ड! सिर्फ़ मालिक ही Admin Panel खोल सकता है।");
-  }
+  const data = await res.json();
+  if (!res.ok) return alert(data.error);
 
-  ownerPassword = password;
-  sessionStorage.setItem('qb_owner_pass', password);
+  ownerSecret = secret;
+  sessionStorage.setItem('qb_owner_secret', secret);
   document.getElementById('ownerPassInput').value = "";
   closeModal('ownerModal');
   updateOwnerBtnUI();
-  toggleAdminView(true);
+  toggleAdminView();
 }
 
 function logoutOwner() {
-  ownerPassword = null;
-  sessionStorage.removeItem('qb_owner_pass');
+  ownerSecret = "";
+  sessionStorage.removeItem('qb_owner_secret');
+  isAdminView = false;
+  document.getElementById('customerView').style.display = 'block';
+  document.getElementById('adminView').style.display = 'none';
   updateOwnerBtnUI();
-  toggleAdminView(false);
 }
 
 function updateOwnerBtnUI() {
   const btn = document.getElementById('modeSwitchBtn');
-  if (!ownerPassword) {
-    btn.innerText = '🔒 Owner Login';
+  if (!ownerSecret) {
+    btn.innerText = "🔒 Owner Login";
   } else {
-    btn.innerText = isAdminView ? '🏠 Customer App' : '👑 Admin Panel';
+    btn.innerText = isAdminView ? "🏠 Customer App" : "👨‍🍳 Admin Panel";
   }
 }
 
-function toggleAdminView(forceAdmin) {
-  isAdminView = typeof forceAdmin === 'boolean' ? forceAdmin : !isAdminView;
+async function toggleAdminView() {
+  isAdminView = !isAdminView;
   document.getElementById('customerView').style.display = isAdminView ? 'none' : 'block';
   document.getElementById('adminView').style.display = isAdminView ? 'block' : 'none';
   updateOwnerBtnUI();
   if (isAdminView) {
-    loadMenuFromServer();
-    loadOrdersFromServer();
+    await loadUpiConfig();
+    renderAdminMenu();
+    await loadAllOrdersForAdmin();
   }
 }
 
@@ -193,8 +125,8 @@ function displayMenu(items) {
 
   items.forEach(function(item) {
     const mediaHtml = item.image
-      ? `<img src="${item.image}" alt="${item.name}" class="food-img">`
-      : `<div class="food-img-box">${item.emoji || "🍽️"}</div>`;
+      ? `<img src="${item.image}" alt="${item.name}" class="food-img" onerror="this.style.display='none'">`
+      : `<div style="height:150px; background:#fff0f1; display:flex; align-items:center; justify-content:center; font-size:4rem;">${item.emoji || "🍽️"}</div>`;
 
     foodGrid.innerHTML += `
       <div class="food-card">
@@ -229,10 +161,7 @@ function filterFood() {
   displayMenu(filtered);
 }
 
-// ==================== OWNER MENU ADD & DELETE ====================
 async function addNewMenuItem() {
-  if (!ownerPassword) return alert("पहले Owner Login करें!");
-
   const name = document.getElementById('newFoodName').value.trim();
   const restaurant = document.getElementById('newFoodRest').value.trim();
   const price = parseInt(document.getElementById('newFoodPrice').value, 10);
@@ -242,26 +171,21 @@ async function addNewMenuItem() {
   if (!name || !restaurant || !price) return alert("कृपया सारी जानकारी भरें!");
 
   const emojiMap = { Pizza: "🍕", Biryani: "🍛", Burger: "🍔", Dessert: "🍨", Others: "🍟" };
-  const payload = { name, restaurant, price, category, emoji: emojiMap[category] || "🍽️", image };
+  const item = { name, restaurant, price, category, emoji: emojiMap[category] || "🍽️", image };
 
   const res = await fetch('/api/menu', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-owner-pass': ownerPassword
-    },
-    body: JSON.stringify(payload)
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: ownerSecret, item })
   });
 
   if (res.ok) {
-    alert("✅ " + name + " मेन्यू में जुड़ गया है!");
+    alert(name + " मेन्यू में जुड़ गया है!");
     document.getElementById('newFoodName').value = "";
     document.getElementById('newFoodRest').value = "";
     document.getElementById('newFoodPrice').value = "";
     document.getElementById('newFoodImg').value = "";
     await loadMenuFromServer();
-  } else {
-    alert("अनुमति अस्वीकृत! कृपया दोबारा Owner Login करें।");
   }
 }
 
@@ -269,30 +193,108 @@ function renderAdminMenu() {
   const list = document.getElementById('adminMenuList');
   if (!list) return;
   list.innerHTML = menuData.map(item => `
-    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #eee;">
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #f1f2f6;">
       <div><strong>${item.name}</strong> <small>(₹${item.price} • ${item.category})</small></div>
-      <button onclick="deleteMenuItem(${item.id})" style="background:#ff4757; color:white; border:none; padding:4px 10px; border-radius:5px; cursor:pointer;">Delete</button>
+      <button onclick="deleteMenuItem(${item.id})" style="background:#ff4757; color:white; border:none; padding:4px 10px; border-radius:4px; cursor:pointer;">Delete</button>
     </div>
   `).join("");
 }
 
 async function deleteMenuItem(id) {
-  if (!ownerPassword) return alert("पहले Owner Login करें!");
-  if (!confirm("क्या आप वाकई इस आइटम को मेन्यू से हटाना चाहते हैं?")) return;
-
+  if (!confirm("क्या आप इस आइटम को मेन्यू से हटाना चाहते हैं?")) return;
   const res = await fetch(`/api/menu/${id}`, {
     method: 'DELETE',
-    headers: { 'x-owner-pass': ownerPassword }
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: ownerSecret })
   });
-
   if (res.ok) {
     await loadMenuFromServer();
-  } else {
-    alert("डिलीट करने की अनुमति नहीं है!");
   }
 }
 
-// ==================== CART & ORDER ====================
+// ==================== OTP LOGIN ====================
+function handleAuthClick() {
+  if (currentUser) {
+    if (confirm("क्या आप " + currentUser.name + " के अकाउंट से Logout करना चाहते हैं?")) {
+      currentUser = null;
+      localStorage.removeItem('qb_user');
+      updateUserUI();
+    }
+  } else {
+    resetOtpForm();
+    document.getElementById('authModal').classList.add('open');
+  }
+}
+
+function resetOtpForm() {
+  document.getElementById('otpStep1').style.display = 'block';
+  document.getElementById('otpStep2').style.display = 'none';
+  document.getElementById('otpCodeInput').value = "";
+}
+
+function showSmsToast(message) {
+  const toast = document.getElementById('smsToast');
+  document.getElementById('smsToastText').innerHTML = message;
+  toast.style.display = 'block';
+  setTimeout(() => {
+    toast.style.display = 'none';
+  }, 12000);
+}
+
+async function sendOtp() {
+  const phone = document.getElementById('userPhoneInput').value.trim();
+  if (phone.length < 10) return alert("कृपया सही 10 अंकों का मोबाइल नंबर डालें!");
+
+  const res = await fetch('/api/send-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone })
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error);
+
+  document.getElementById('displayPhone').innerText = phone;
+  document.getElementById('otpStep1').style.display = 'none';
+  document.getElementById('otpStep2').style.display = 'block';
+
+  showSmsToast(`आपका QuickBite लॉगिन OTP <strong>${data.demoOtp}</strong> है। (2 मिनट तक मान्य)`);
+}
+
+async function verifyOtp() {
+  const phone = document.getElementById('userPhoneInput').value.trim();
+  const name = document.getElementById('userNameInput').value.trim();
+  const otp = document.getElementById('otpCodeInput').value.trim();
+
+  if (otp.length < 4) return alert("कृपया 4 अंकों का OTP दर्ज करें!");
+
+  const res = await fetch('/api/verify-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, otp, name })
+  });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error);
+
+  currentUser = data.user;
+  localStorage.setItem('qb_user', JSON.stringify(currentUser));
+  updateUserUI();
+  closeModal('authModal');
+  document.getElementById('smsToast').style.display = 'none';
+}
+
+function updateUserUI() {
+  const authBtn = document.getElementById('authBtn');
+  const heading = document.getElementById('welcomeHeading');
+  if (currentUser) {
+    authBtn.innerText = "👤 " + currentUser.name;
+    heading.innerText = "नमस्ते " + currentUser.name + ", आज क्या मंगवाना चाहेंगे?";
+  } else {
+    authBtn.innerText = "📱 OTP Login";
+    heading.innerText = "गरमा-गरम खाना, सीधे आपके दरवाज़े पर!";
+  }
+}
+
+// ==================== CART & PAYMENT (UPI + COD) ====================
 function addToCart(id) {
   const existing = cart.find(i => i.id === id);
   if (existing) existing.qty += 1;
@@ -349,7 +351,7 @@ function toggleCart() {
   document.getElementById('cartOverlay').classList.toggle('open');
 }
 
-async function placeOrder() {
+function proceedToCheckout() {
   if (!currentUser) {
     alert("ऑर्डर करने से पहले कृपया OTP Login करें!");
     toggleCart();
@@ -360,15 +362,48 @@ async function placeOrder() {
   if (cart.length === 0) return alert("कार्ट खाली है!");
 
   const address = document.getElementById('userAddress').value.trim();
-  if (!address) return alert("डिलीवरी पता लिखें!");
+  if (!address) return alert("कृपया अपना डिलीवरी पता लिखें!");
 
+  const paymentMethod = document.getElementById('paymentMethod').value;
+  const totalAmount = document.getElementById('grandTotal').innerText;
+
+  if (paymentMethod === "Cash on Delivery (COD)") {
+    submitOrderToServer(paymentMethod, "N/A (COD)");
+  } else {
+    // GPay / PhonePe UPI Modal खोलें
+    const upiLink = `upi://pay?pa=${encodeURIComponent(upiConfig.upiId)}&pn=${encodeURIComponent(upiConfig.merchantName)}&am=${totalAmount}&cu=INR&tn=${encodeURIComponent("QuickBite Order")}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiLink)}`;
+
+    document.getElementById('upiPayAmount').innerText = totalAmount;
+    document.getElementById('upiQrImg').src = qrUrl;
+    document.getElementById('displayUpiId').innerText = `UPI ID: ${upiConfig.upiId}`;
+    document.getElementById('directUpiAppBtn').href = upiLink;
+    document.getElementById('utrInput').value = "";
+
+    toggleCart();
+    document.getElementById('upiPaymentModal').classList.add('open');
+  }
+}
+
+function confirmUpiOrder() {
+  const utr = document.getElementById('utrInput').value.trim();
+  if (utr.length < 6) {
+    return alert("कृपया GPay / PhonePe पेमेंट के बाद मिला Transaction / UTR नंबर दर्ज करें!");
+  }
+  closeModal('upiPaymentModal');
+  submitOrderToServer("GPay / PhonePe (UPI)", utr);
+}
+
+async function submitOrderToServer(paymentMethod, utrNumber) {
+  const address = document.getElementById('userAddress').value.trim();
   const payload = {
     customer: currentUser.name,
     phone: currentUser.phone,
     items: cart.map(i => `${i.name} (x${i.qty})`).join(", "),
     total: document.getElementById('grandTotal').innerText,
     address: address,
-    payment: document.getElementById('paymentMethod').value
+    payment: paymentMethod,
+    utrNumber: utrNumber
   };
 
   const res = await fetch('/api/orders', {
@@ -381,81 +416,87 @@ async function placeOrder() {
     cart = [];
     document.getElementById('userAddress').value = "";
     updateCartUI();
-    toggleCart();
-    await openTrackModal();
+    if (document.getElementById('cartDrawer').classList.contains('open')) {
+      toggleCart();
+    }
+    alert("🎉 आपका ऑर्डर सफलतापूर्वक बुक हो गया है!");
+    openTrackModal();
   }
 }
 
-// ==================== ORDER HISTORY & TRACKING ====================
+// ==================== TRACKING & ADMIN HISTORY ====================
 async function openTrackModal() {
-  await loadOrdersFromServer();
-  renderTrackingUI();
+  if (!currentUser) {
+    alert("अपने ऑर्डर्स देखने के लिए कृपया पहले OTP Login करें!");
+    resetOtpForm();
+    document.getElementById('authModal').classList.add('open');
+    return;
+  }
+  const res = await fetch(`/api/orders?phone=${currentUser.phone}`);
+  const myOrders = await res.json();
+  const box = document.getElementById('trackingDetails');
+
+  if (!myOrders.length) {
+    box.innerHTML = "<p>आपने अभी तक कोई ऑर्डर नहीं किया है।</p>";
+  } else {
+    box.innerHTML = myOrders.map(o => `
+      <div style="border:1px solid #dfe6e9; padding:12px; border-radius:8px; margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between;">
+          <strong>Order #${o.id}</strong>
+          <span style="color:#e23744; font-weight:bold;">₹${o.total}</span>
+        </div>
+        <p style="font-size:0.85rem; margin:4px 0;">${o.items}</p>
+        <p style="font-size:0.8rem; color:#636e72;">💳 ${o.paymentStatus} • 📍 ${o.address}</p>
+        <div class="track-steps" style="margin-top:10px; margin-bottom:4px;">
+          <div class="step ${o.stage >= 1 ? 'done' : ''}">1. ऑर्डर कन्फर्म (Placed)</div>
+          <div class="step ${o.stage >= 2 ? 'done' : ''}">2. खाना बन रहा है (Preparing 🍳)</div>
+          <div class="step ${o.stage >= 3 ? 'done' : ''}">3. रास्ते में है (Out for Delivery 🛵)</div>
+          <div class="step ${o.stage >= 4 ? 'done' : ''}">4. डिलीवर हो गया (Delivered 🎉)</div>
+        </div>
+      </div>
+    `).join("");
+  }
   document.getElementById('trackModal').classList.add('open');
 }
 
-function renderTrackingUI() {
-  const box = document.getElementById('trackingDetails');
-  const myOrders = currentUser
-    ? allOrders.filter(o => o.phone === currentUser.phone)
-    : allOrders;
-
-  if (!myOrders.length) {
-    box.innerHTML = "<p>अभी तक कोई ऑर्डर नहीं किया गया है।</p>";
-    return;
-  }
-
-  box.innerHTML = myOrders.map((order, idx) => {
-    const s = order.stage;
-    const statusText = ["", "Order Placed", "Preparing Food 🍳", "Out for Delivery 🛵", "Delivered 🎉"][s] || "Order Placed";
-    return `
-      <div style="border:1px solid #eee; padding:12px; border-radius:8px; margin-bottom:12px; background:${idx === 0 ? '#f9fffb' : '#fff'};">
-        <p><strong>Order #${order.id}</strong> • ₹${order.total} <small>(${order.createdAt})</small></p>
-        <p><small>🍽️ ${order.items}</small></p>
-        <p><small>📍 ${order.address} | 💳 ${order.payment}</small></p>
-        <p style="margin-top:6px; color:#2ed573; font-weight:bold;">वर्तमान स्थिति: ${statusText}</p>
-      </div>`;
-  }).join("");
-}
-
-function renderAdminOrders() {
+async function loadAllOrdersForAdmin() {
+  const res = await fetch('/api/orders');
+  const allOrders = await res.json();
   const box = document.getElementById('adminOrderBox');
   if (!box) return;
+
   if (!allOrders.length) {
     box.innerHTML = "<p>अभी तक कोई ऑर्डर नहीं आया है।</p>";
     return;
   }
-  box.innerHTML = allOrders.map(order => `
-    <div style="border:1px solid #dfe6e9; padding:12px; border-radius:8px; margin-bottom:12px; background:#fdfdfd;">
-      <p><strong>Order #${order.id}</strong> — ${order.customer} (${order.phone || 'N/A'})</p>
-      <p><small>🕒 ${order.createdAt}</small></p>
-      <p><small>🍽️ आइटम्स: ${order.items}</small></p>
-      <p><small>📍 पता: ${order.address}</small></p>
-      <p><small>💰 बिल: ₹${order.total} (${order.payment})</small></p>
-      <p style="margin-top:8px;"><strong>स्टेटस बदलें (वर्तमान स्टेज: ${order.stage}/4):</strong></p>
-      <button class="status-btn" onclick="updateOrderStage('${order.id}', 2)">🍳 Preparing</button>
-      <button class="status-btn" onclick="updateOrderStage('${order.id}', 3)">🛵 Out for Delivery</button>
-      <button class="status-btn" style="background:#2ed573;" onclick="updateOrderStage('${order.id}', 4)">🎉 Delivered</button>
+
+  const stageNames = { 1: "Placed", 2: "Preparing 🍳", 3: "Out for Delivery 🛵", 4: "Delivered 🎉" };
+  box.innerHTML = allOrders.map(o => `
+    <div style="border:1px solid #dfe6e9; padding:12px; border-radius:8px; margin-bottom:12px; background:#fafafa;">
+      <div style="display:flex; justify-content:space-between;">
+        <strong>#${o.id} - ${o.customer} (${o.phone})</strong>
+        <span style="background:#ffeaa7; padding:2px 8px; border-radius:10px; font-size:0.8rem; font-weight:bold;">${stageNames[o.stage]}</span>
+      </div>
+      <p style="font-size:0.85rem; margin:5px 0;"><strong>आइटम्स:</strong> ${o.items}</p>
+      <p style="font-size:0.82rem; color:#2d3436;"><strong>बिल:</strong> ₹${o.total} | <strong>पेमेंट:</strong> ${o.paymentStatus}</p>
+      <p style="font-size:0.8rem; color:#636e72;">📍 ${o.address} • 🕒 ${o.createdAt}</p>
+      <div style="margin-top:8px;">
+        <button class="status-btn" onclick="updateOrderStage('${o.id}', 2)">🍳 Preparing</button>
+        <button class="status-btn" onclick="updateOrderStage('${o.id}', 3)">🛵 Out for Delivery</button>
+        <button class="status-btn" style="background:#2ed573;" onclick="updateOrderStage('${o.id}', 4)">🎉 Delivered</button>
+      </div>
     </div>
   `).join("");
 }
 
 async function updateOrderStage(orderId, newStage) {
-  if (!ownerPassword) return alert("पहले Owner Login करें!");
-
   const res = await fetch(`/api/orders/${orderId}`, {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-owner-pass': ownerPassword
-    },
-    body: JSON.stringify({ stage: newStage })
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ secret: ownerSecret, stage: newStage })
   });
-
   if (res.ok) {
-    await loadOrdersFromServer();
-    alert("✅ Order #" + orderId + " का स्टेटस अपडेट हो गया है!");
-  } else {
-    alert("अनुमति अस्वीकृत!");
+    await loadAllOrdersForAdmin();
   }
 }
 
