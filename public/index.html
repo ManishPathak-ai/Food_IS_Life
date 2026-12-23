@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuickBite - Food Delivery App</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- SMS Toast Notification (फ़ोन जैसा SMS पॉपअप) -->
+  <div id="smsToast" style="display:none; position:fixed; top:18px; left:50%; transform:translateX(-50%); background:#1e272e; color:#fff; padding:14px 22px; border-radius:12px; box-shadow:0 8px 25px rgba(0,0,0,0.3); z-index:9999; max-width:92vw; border-left:5px solid #2ed573;">
+    <div style="font-size:0.8rem; color:#2ed573; font-weight:bold;">💬 नया SMS संदेश (QuickBite)</div>
+    <div id="smsToastText" style="font-size:1rem; margin-top:4px;"></div>
+  </div>
+
+  <!-- 1. नेविगेशन बार -->
+  <header class="navbar">
+    <div class="logo">🍔 QuickBite</div>
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="खाना या रेस्टोरेंट खोजें..." onkeyup="filterFood()">
+    </div>
+    <div class="nav-actions">
+      <button class="nav-btn admin-toggle" onclick="openOwnerLogin()" id="modeSwitchBtn">🔒 Owner Login</button>
+      <button class="nav-btn" onclick="openTrackModal()">📦 My Orders</button>
+      <button class="nav-btn" id="authBtn" onclick="handleAuthClick()">📱 OTP Login</button>
+      <button class="cart-btn" onclick="toggleCart()">🛒 Cart (<span id="cartCount">0</span>)</button>
+    </div>
+  </header>
+
+  <!-- ==================== CUSTOMER VIEW ==================== -->
+  <div id="customerView">
+    <section class="hero">
+      <h1 id="welcomeHeading">गरमा-गरम खाना, सीधे आपके दरवाज़े पर!</h1>
+      <p>तेज़ डिलीवरी • आसान UPI/COD पेमेंट • लाइव ऑर्डर ट्रैकिंग</p>
+    </section>
+
+    <section class="categories">
+      <button class="cat-btn active" onclick="filterCategory('All', this)">सभी (All)</button>
+      <button class="cat-btn" onclick="filterCategory('Pizza', this)">🍕 Pizza</button>
+      <button class="cat-btn" onclick="filterCategory('Biryani', this)">🍛 Biryani</button>
+      <button class="cat-btn" onclick="filterCategory('Burger', this)">🍔 Burger</button>
+      <button class="cat-btn" onclick="filterCategory('Dessert', this)">🍨 Dessert</button>
+      <button class="cat-btn" onclick="filterCategory('Others', this)">🍟 Others</button>
+    </section>
+
+    <main class="menu-container">
+      <h2 class="section-heading">लोकप्रिय व्यंजन (Menu)</h2>
+      <div class="food-grid" id="foodGrid"></div>
+    </main>
+  </div>
+
+  <!-- ==================== OWNER ADMIN VIEW (PROTECTED) ==================== -->
+  <div id="adminView" class="menu-container" style="display: none;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-wrap:wrap; gap:10px;">
+      <h2 class="section-heading" style="margin:0;">👑 Owner Admin Dashboard</h2>
+      <button class="nav-btn" style="background:#ffeaa7;" onclick="logoutOwner()">🚪 Owner Logout</button>
+    </div>
+    
+    <div class="admin-grid">
+      <div class="admin-card">
+        <h3>➕ मेन्यू में नया खाना जोड़ें</h3>
+        <input type="text" id="newFoodName" class="address-input" placeholder="खाने का नाम (जैसे: French Fry)">
+        <input type="text" id="newFoodRest" class="address-input" placeholder="रेस्टोरेंट का नाम">
+        <input type="number" id="newFoodPrice" class="address-input" placeholder="कीमत (₹ में)">
+        <select id="newFoodCat" class="address-input">
+          <option value="Pizza">Pizza</option>
+          <option value="Biryani">Biryani</option>
+          <option value="Burger">Burger</option>
+          <option value="Dessert">Dessert</option>
+          <option value="Others">Others</option>
+        </select>
+        <input type="text" id="newFoodImg" class="address-input" placeholder="इमेज URL (वैकल्पिक)">
+        <button class="checkout-btn" onclick="addNewMenuItem()">मेन्यू में जोड़ें</button>
+
+        <h3 style="margin-top:24px;">🗑️ मौजूदा मेन्यू आइटम्स हटाएं</h3>
+        <div id="adminMenuList" style="max-height:260px; overflow-y:auto; margin-top:10px;"></div>
+      </div>
+
+      <div class="admin-card">
+        <h3>📋 सभी ग्राहकों के ऑर्डर्स (Complete Order History)</h3>
+        <div id="adminOrderBox" style="max-height:520px; overflow-y:auto;">
+          <p>अभी कोई ऑर्डर नहीं है।</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- स्लाइडिंग कार्ट और पेमेंट चेकआउट -->
+  <div class="cart-overlay" id="cartOverlay" onclick="toggleCart()"></div>
+  <aside class="cart-drawer" id="cartDrawer">
+    <div class="cart-header">
+      <h3>आपका ऑर्डर (Cart & Checkout)</h3>
+      <button class="close-btn" onclick="toggleCart()">✖</button>
+    </div>
+    <div class="cart-items" id="cartItems">
+      <p class="empty-msg">आपकी कार्ट खाली है।</p>
+    </div>
+    <div class="cart-footer">
+      <div class="bill-row"><span>आइटम टोटल:</span><span>₹<span id="subTotal">0</span></span></div>
+      <div class="bill-row"><span>डिलीवरी चार्ज:</span><span>₹<span id="deliveryFee">40</span></span></div>
+      <div class="bill-row total"><span>कुल देय राशि:</span><span>₹<span id="grandTotal">0</span></span></div>
+      
+      <input type="text" id="userAddress" class="address-input" placeholder="डिलीवरी पता (Address) लिखें...">
+      
+      <select id="paymentMethod" class="address-input">
+        <option value="UPI (GPay / PhonePe)">📱 UPI (GPay / PhonePe)</option>
+        <option value="Credit / Debit Card">💳 Credit / Debit Card</option>
+        <option value="Cash on Delivery (COD)">💵 Cash on Delivery (COD)</option>
+      </select>
+
+      <button class="checkout-btn" onclick="placeOrder()">पेमेंट करें और ऑर्डर बुक करें</button>
+    </div>
+  </aside>
+
+  <!-- Customer OTP Login पॉपअप -->
+  <div class="modal" id="authModal">
+    <div class="modal-content">
+      <div class="modal-top">
+        <h2>📱 मोबाइल OTP से Login करें</h2>
+        <button class="close-btn" onclick="closeModal('authModal')">✖</button>
+      </div>
+      
+      <!-- Step 1: मोबाइल नंबर -->
+      <div id="otpStep1">
+        <input type="text" id="userNameInput" class="address-input" placeholder="आपका नाम (नए यूज़र के लिए)">
+        <input type="tel" id="userPhoneInput" class="address-input" maxlength="10" placeholder="10 अंकों का मोबाइल नंबर दर्ज करें">
+        <button class="checkout-btn" onclick="sendOtp()">OTP भेजें (Send OTP)</button>
+      </div>
+
+      <!-- Step 2: OTP वेरिफ़िकेशन -->
+      <div id="otpStep2" style="display:none;">
+        <p style="font-size:0.9rem; color:#2ed573; margin-bottom:8px;" id="otpSentMsg"></p>
+        <input type="text" id="otpCodeInput" class="address-input" maxlength="4" placeholder="4 अंकों का OTP दर्ज करें" style="text-align:center; font-size:1.2rem; letter-spacing:4px; font-weight:bold;">
+        <button class="checkout-btn" onclick="verifyOtp()">OTP वेरिफ़ाई करें और Login करें</button>
+        <p class="switch-auth">
+          <a href="javascript:void(0)" onclick="resetOtpForm()">नंबर बदलें या दोबारा OTP भेजें</a>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Owner Password पॉपअप -->
+  <div class="modal" id="ownerModal">
+    <div class="modal-content">
+      <div class="modal-top">
+        <h2>🔑 Owner Verification</h2>
+        <button class="close-btn" onclick="closeModal('ownerModal')">✖</button>
+      </div>
+      <p style="font-size:0.9rem; color:#636e72; margin-bottom:8px;">Admin Panel खोलने के लिए मालिक का गुप्त पासवर्ड दर्ज करें:</p>
+      <input type="password" id="ownerPassInput" class="address-input" placeholder="Owner Password (डिफ़ॉल्ट: admin123)">
+      <button class="checkout-btn" onclick="verifyOwnerLogin()">Admin Panel खोलें</button>
+    </div>
+  </div>
+
+  <!-- Customer My Orders & Live Tracking पॉपअप -->
+  <div class="modal" id="trackModal">
+    <div class="modal-content" style="max-width:480px; max-height:85vh; overflow-y:auto;">
+      <div class="modal-top">
+        <h2>📦 My Orders & Live Tracking</h2>
+        <button class="close-btn" onclick="closeModal('trackModal')">✖</button>
+      </div>
+      <div id="trackingDetails"></div>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
